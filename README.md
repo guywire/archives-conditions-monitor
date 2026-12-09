@@ -47,7 +47,7 @@ All services run as containers from `docker-compose.yml`. Image versions are pin
 
 | Service | Image | Role | Port |
 | --- | --- | --- | --- |
-| mosquitto | `eclipse-mosquitto:2.0.22` | MQTT broker; sensors publish here (login + ACL) | 1883, LAN |
+| mosquitto | `eclipse-mosquitto:2.0.22` | MQTT broker; sensors publish here (login + ACL) | 1883, LAN; 8883 encrypted (optional) |
 | telegraf | `telegraf:1.40.2` | Reads MQTT, adds room/targets from the registry, calibrates, computes dew point and status | internal |
 | influxdb | `influxdb:2.7.12` | Time-series storage: raw data 2 years, 15-minute rollup kept forever | 8086, host only |
 | grafana | `grafana/grafana:13.2.4` + Business Forms 6.3.5 plugin | Dashboards and alert rules | via proxy |
@@ -109,6 +109,7 @@ Log out and back in so the `docker` group applies.
 `LAN_CIDR` is one or more address ranges, separated by spaces or commas. Use what fits where the server is:
 - **Server on the same network as the sensors** (the usual case): that network's subnet. Find it with
   `ip -4 route | grep -v default` on the server, e.g. `192.168.1.0/24` or `10.20.0.0/16`.
+- **Server off-site with encrypted sensors:** see [Server off-site](#server-off-site-with-encrypted-sensors).
 - **Remote access with Tailscale:** add Tailscale's range `100.64.0.0/10`:
   `LAN_CIDR="192.168.1.0/24 100.64.0.0/10"` (see [Remote access with Tailscale](#remote-access-with-tailscale)).
 - **Other networks that need access** (another office, an admin's home): their public address as `/32`, e.g.
@@ -331,8 +332,9 @@ Dashboards and alert rules are generated: edit `scripts/build_dashboards.py`, no
 `scripts/backup.sh` writes `backups/archmon-<date>.tar.gz` (14 kept). It contains InfluxDB, the Grafana and ntfy
 databases, config and `.env`, so protect it. Set `BACKUP_DEST=/path/to/mounted/share` in `.env` for an off-machine
 copy. Restore onto a fresh server:
-1. Steps 1–2 of Install, then unpack `config.tar.gz` from the backup into `/opt/archmon` (brings back `.env` and
-   the registry).
+1. Steps 1–2 of Install, then unpack `config.tar.gz` from the backup into `/opt/archmon` (brings back `.env`, the
+   registry and the encrypted-MQTT key). If you use encrypted sensors, run `scripts/setup-mqtt-tls.sh <address>`
+   after step 2: it reuses the restored key, so the sensors keep working.
 2. `scripts/setup-stack.sh` (recreates the MQTT users from `.env`), then restore InfluxDB:
    `docker cp influxdb archmon-influxdb:/tmp/restore && docker exec archmon-influxdb influx restore /tmp/restore --full --token <INFLUX_ADMIN_TOKEN from .env>`
 3. Copy `grafana.db` into the `archmon_grafana-data` volume and `ntfy-user.db` into `archmon_ntfy-lib`, then
@@ -380,6 +382,43 @@ texts you when the check-ins stop.
 
 It pings only while the stack is running, so you also hear about a stopped stack, not only a dead server.
 
+## Server off-site with encrypted sensors
+
+The server can run outside the building, on a cloud VPS (AWS Lightsail or EC2, Hetzner, DigitalOcean, ...) or at
+another site. Then it keeps running when the archive loses power or internet, and the "sensor offline" alert tells
+you. Two things carry the traffic:
+- **Sensors** connect over the internet with encrypted MQTT on port 8883. Each sensor is locked to the server's key,
+  so it refuses any other server. Needs a Tasmota ESP32 build (the ST01 qualifies); ESP8266 builds lack TLS.
+- **Staff and admins** reach Grafana, ntfy and SSH over [Tailscale](#remote-access-with-tailscale). Ports 1883,
+  3000 and 8090 stay closed to the internet.
+
+1. **Create the server:** 64-bit Debian or Ubuntu, 2 GB RAM or more, with a **static public address** (AWS: an
+   Elastic IP, or a Lightsail static IP). Log in as the image's default user (`admin` on Debian, `ubuntu` on
+   Ubuntu).
+2. **Provider firewall** (AWS security group / Lightsail networking): allow TCP 8883 from anywhere (or only from
+   the archive's public address, if it never changes) and TCP 22 from your own address. Nothing else.
+3. **Install** steps 1–2, with your own address and Tailscale in `LAN_CIDR`:
+   `sudo LAN_CIDR="100.64.0.0/10 203.0.113.7/32" bash scripts/bootstrap.sh "$USER"` (your address from
+   https://ifconfig.me). Then set up [Tailscale](#remote-access-with-tailscale) steps 1–2 and from then on use SSH
+   through it; you can delete the port 22 rule from the provider firewall.
+4. **Install** steps 3–11 as usual.
+5. **Turn on encrypted MQTT**, giving the address the sensors will use:
+   `scripts/setup-mqtt-tls.sh 198.51.100.10`
+   It creates the server key in `mosquitto/tls/` (included in backups; keep them safe) and prints its fingerprint.
+6. **Each sensor:** join it to the archive's Wi-Fi through its setup hotspot as usual, then run
+   `scripts/sensor-tls.sh <sensor_id>` on the server and paste the printed line into the sensor's web console
+   (Tools → Console). It restarts and connects to the server encrypted. Then continue with Install step 12 from
+   point 2 (registry row, `setup-sensor.sh`). A sensor already connected on port 1883 can be switched remotely with
+   `scripts/sensor-tls.sh --send <full topic>`.
+
+Notes:
+- Test one sensor first: `docker logs --since 5m archmon-mosquitto` should show it connecting, and its readings
+  should appear in Grafana. If it doesn't connect, its console shows the TLS error.
+- While the archive's internet is down, readings from that time are lost (Tasmota doesn't store them).
+- If the server's address changes, run `setup-mqtt-tls.sh` with the new one, then update each sensor
+  (`MqttHost <address>` in its console). Never delete `mosquitto/tls/server.key`: the sensors only accept that key,
+  and a new key means visiting every sensor.
+
 ## Raspberry Pi notes
 - Use 64-bit Raspberry Pi OS (Debian 13 tested). An NVMe SSD HAT is strongly preferred over the SD card.
 - The Pi kernel has the memory cgroup off, so the containers' `mem_limit` values are ignored. To enforce them, add
@@ -395,4 +434,5 @@ It pings only while the stack is running, so you also hear about a stopped stack
 - MQTT requires a login, and sensors may only publish telemetry. ntfy denies anonymous access.
 - Grafana staff accounts are read-only. The target editor requires a Grafana Editor/Admin session and refuses
   cross-origin requests. Tasmota web pages require the `admin` login.
-- MQTT and HTTP are unencrypted on the LAN. Add TLS (MQTT 8883, HTTPS in `proxy/nginx.conf`) if the network is shared.
+- MQTT and HTTP are unencrypted on the LAN. Sensors outside the LAN use encrypted MQTT on 8883 with a pinned
+  server key (`scripts/setup-mqtt-tls.sh`); staff outside the LAN use Tailscale.
