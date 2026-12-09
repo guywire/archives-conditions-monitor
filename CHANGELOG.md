@@ -6,6 +6,10 @@
   are kept in `/etc/archmon/lan-cidrs`, the same file `pi-wifi.sh` uses, so both scripts install the same firewall.
 - README: how to choose `LAN_CIDR`; remote access with Tailscale (server stays on site, staff connect from
   anywhere); optional outside check-in (healthchecks.io) so a dead server or a power cut still raises an alert.
+- Encrypted MQTT for a server off-site: `scripts/setup-mqtt-tls.sh` creates the server key and turns on a TLS
+  listener on port 8883 (Mosquitto `include_dir conf.d`); `scripts/sensor-tls.sh` prints or sends the Tasmota
+  commands that switch a sensor to 8883 and lock it to the key's fingerprint (`scripts/tasmota_fingerprint.py`).
+  Backups include the key. README: "Server off-site with encrypted sensors". Untested on sensor hardware.
 
 ## 0.9.0 — 2026-10-23
 - Software updates from Grafana (Settings → Software update, Admins only): `scripts/update.sh` on the host installs

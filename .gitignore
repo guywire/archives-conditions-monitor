@@ -16,3 +16,7 @@ grafana/dashboards/*.json
 grafana/provisioning/alerting/archmon-alerts.yml
 # Updater state (scripts/update.sh, config API)
 state/
+# Encrypted MQTT (scripts/setup-mqtt-tls.sh): server key, its copy for the container, generated listener config
+mosquitto/tls/
+mosquitto/config/certs/
+mosquitto/config/conf.d/*.conf

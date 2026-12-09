@@ -14,7 +14,7 @@ docker exec archmon-influxdb influx backup /tmp/bk --token "$INFLUX_ADMIN_TOKEN"
 docker cp archmon-influxdb:/tmp/bk "$WORK/influxdb"
 docker run --rm -v archmon_grafana-data:/g:ro -v "$WORK":/out eclipse-mosquitto:2.0.22 sh -c "cp /g/grafana.db /out/grafana.db && chown $(id -u):$(id -g) /out/grafana.db"
 docker run --rm -v archmon_ntfy-lib:/n:ro -v "$WORK":/out eclipse-mosquitto:2.0.22 sh -c "cp /n/user.db /out/ntfy-user.db 2>/dev/null && chown $(id -u):$(id -g) /out/ntfy-user.db || true"
-tar czf "$WORK/config.tar.gz" --exclude=mosquitto/config/passwd --exclude=mosquitto/config/acl docker-compose.yml .env mosquitto telegraf grafana registry ntfy scripts influxdb
+tar czf "$WORK/config.tar.gz" --exclude=mosquitto/config/passwd --exclude=mosquitto/config/acl --exclude=mosquitto/config/certs docker-compose.yml .env mosquitto telegraf grafana registry ntfy scripts influxdb
 
 tar czf "$OUTDIR/archmon-$STAMP.tar.gz" -C "$WORK" .
 ls -1t "$OUTDIR"/archmon-*.tar.gz | tail -n +15 | xargs -r rm -f
