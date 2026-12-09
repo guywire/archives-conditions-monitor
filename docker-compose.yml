@@ -9,6 +9,7 @@ services:
     restart: unless-stopped
     ports:
       - "1883:1883"            # LAN sensors only (firewall + auth + ACL)
+      - "8883:8883"            # encrypted, for sensors over the internet; off until scripts/setup-mqtt-tls.sh
     volumes:
       - ./mosquitto/config:/mosquitto/config
       - mosquitto-data:/mosquitto/data
