@@ -4,7 +4,8 @@
 - Install: the code is cloned once, straight into `/opt/archmon` (it was cloned to `/tmp` first for `bootstrap.sh`).
 - `bootstrap.sh`: `LAN_CIDR` accepts several ranges, private or public (`/32`), separated by spaces or commas. They
   are kept in `/etc/archmon/lan-cidrs`, the same file `pi-wifi.sh` uses, so both scripts install the same firewall.
-- README: how to choose `LAN_CIDR`, and a section on running the server off-site (cloud VPS).
+- README: how to choose `LAN_CIDR`; remote access with Tailscale (server stays on site, staff connect from
+  anywhere); optional outside check-in (healthchecks.io) so a dead server or a power cut still raises an alert.
 
 ## 0.9.0 — 2026-10-23
 - Software updates from Grafana (Settings → Software update, Admins only): `scripts/update.sh` on the host installs
